@@ -1,0 +1,58 @@
+# OpenAI — embeddings for memory search, optionally a chat model on OpenAI or on a local
+# OpenAI-compatible server. Copy to openai.toml and list "openai" in lucyd.toml [providers] load.
+# Model IDs, hosts and prices are illustrative. Key semantics: docs/configuration.md#providers-and-models
+
+# ── Provider level ──────────────────────────────────────────────
+# Every non-table top-level key is inherited by each [models.*] section below that does not set it; other tables are ignored — docs/configuration.md#provider-file-format
+type = "openai"                       # becomes each model's `provider`: chat models run on the OpenAI SDK; for embeddings it is only a label (metering, embedding cache)
+api_key_env = "LUCYD_OPENAI_KEY"      # env var NAME. Embeddings: optional — an empty or unset var sends no Authorization header at all, which is what a keyless local server wants. Chat: the named var empty = that model's provider is not created (primary: startup fails); api_key_env = "" = the placeholder key "not-needed" is sent
+base_url = "https://api.openai.com/v1"  # embeddings POST to <base_url>/embeddings and have no default, so [models.embeddings] without one fails startup. Chat: "" = the SDK default (OPENAI_BASE_URL, else https://api.openai.com/v1)
+currency = "USD"                      # currency of cost_per_mtok (default "EUR"); non-EUR is converted by lucyd.toml [conversion] — docs/configuration.md#conversion
+
+# ── Models ──────────────────────────────────────────────────────
+# The section name is the role: embeddings = memory search and the workspace indexer, primary = every chat call,
+# any other name only what lucyd.toml [models.routing] sends it. Keys each role reads: docs/configuration.md#models
+
+[models.embeddings]
+model = "text-embedding-3-small"      # required; sent as-is. Changing it re-embeds every indexed file on the next POST /api/v1/index (a paid run) — vector search only reads chunks embedded by the current model
+cost_per_mtok = [0.02]                # per MTok in `currency`: [input]; embedding calls report input tokens only; [] (default) = not metered
+max_context_tokens = 8191             # the most tokens one input holds (OpenAI's text-embedding-3 models: 8191); a longer text is embedded cut to it (default unset = sent whole, and an input past the model's limit fails)
+
+# A chat model on OpenAI over Chat Completions (api left at its default, "chat_completions"). As [models.primary] it serves every chat call (with load = ["anthropic", "openai"] it replaces
+# anthropic.toml's primary); renamed, e.g. [models.gpt], it serves only what [models.routing] sends it — docs/configuration.md#modelsrouting
+# [models.primary]
+# model = "gpt-4.1"                   # required; sent as-is to the API
+# max_tokens = 4096                   # output cap per call (default 4096); sent under the parameter max_tokens_param names
+# max_tokens_param = "max_completion_tokens"  # request parameter the cap goes out under: "max_tokens" (default; what OpenAI-compatible servers read) or "max_completion_tokens" (OpenAI cloud: the SDK marks max_tokens deprecated and o-series reasoning models refuse it); anything else fails provider creation
+# max_context_tokens = 1047576        # window the framework budgets against: emergency compaction, persona warning, a quarter of it caps one tool result where below [tools] max_result_tokens (default 0 = those checks off; must be > 0 if set)
+# cost_per_mtok = [2.0, 8.0, 0.5]     # per MTok in `currency`: [input, output, cache_read]; the vendor's list prices as published — the provider subtracts the cached tokens out of the prompt total, so input bills only the part processed cold and cache_read only the cached part; no cache writes are reported; [] (default) = not metered
+# supports_tools = true               # false = single-shot dispatch, no tools (default true)
+# supports_vision = false             # image input (default false = images reach the model as a text label)
+# thinking_budget = 0                 # > 0 = sent as `thinking_budget` in the request body on calls without tools, for local servers that read it (default 0 = not sent)
+# slot_id = -1                        # >= 0 = sent as `id_slot` to pin a llama-server slot and reuse its prompt cache (default -1 = not sent)
+
+# One of OpenAI's reasoning models on the Responses API as primary, instead of the block above: reasoning effort, stored
+# reasoning summaries, and the reasoning behind a tool call replayed to the call that reads its result — docs/architecture.md#providers
+# [models.primary]
+# model = "gpt-6.2-sol"                 # required; sent as-is
+# api = "responses"                     # the wire: "responses" here, "chat_completions" (default) for the blocks above and below; anything else fails provider creation
+# max_tokens = 65536                    # sent as max_output_tokens, which counts the reasoning tokens too
+# thinking_effort = "medium"            # sent as reasoning.effort: "none", "minimal", "low", "medium", "high" or "xhigh" (the SDK's names; which a model takes is the model's); "" (default) = not sent, the model's default
+# thinking_display = "auto"             # sent as reasoning.summary: "auto", "concise" or "detailed"; stored as the reply's thinking; "" (default) = no summary. OpenAI may require a verified organization for it
+# max_context_tokens = 922000           # the model's max input
+# supports_vision = true                # images go out as input_image data URLs
+# cache_ttl = "12h"                     # prompt-cache retention a live user/operator turn asks for: "12h" (12 hours from the write, 2.5x input) or "30m" (30 minutes from the last read, 1.25x, the server default); every other call sends none; "" (default) = not sent
+# cost_per_mtok = [2.0, 10.0, 0.1, 2.5, 5.0]  # [input, output, cache_read, cache_write 30m, cache_write 12h]: cached and written tokens are carved out of the prompt and billed at their rates; the price tier above 272k input tokens is not modelled
+# max_tokens_param, thinking_budget and slot_id are chat_completions keys
+
+# A local OpenAI-compatible server (llama-server, Ollama, vLLM) as primary, instead of the blocks above; every key of the first (chat_completions) applies
+# (leave max_tokens_param out unless the server documents max_completion_tokens).
+# Set base_url and api_key_env here, or the model inherits this file's cloud values. Images reach only [models.primary] with supports_vision.
+# [models.primary]
+# model = "qwen3-vl-8b"                 # required; sent as-is to the server
+# base_url = "http://llama-server:8081/v1"
+# api_key_env = ""                      # sends the placeholder key "not-needed"; left out, LUCYD_OPENAI_KEY is inherited and your OpenAI key goes to this server
+# supports_vision = true                # images go out as image_url data URIs, fitted to lucyd.toml [vision] limits
+# max_context_tokens = 32768            # the server's context size; set lucyd.toml [behavior.compaction] threshold_tokens below it (keep_recent_pct's default also follows it)
+# slot_id = 0                           # pin llama-server slot 0
+# cost_per_mtok = [0.0, 0.0, 0.0]       # all zeros = every call still writes a metering.costs row (tokens, cost 0); [] = no row

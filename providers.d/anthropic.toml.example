@@ -1,0 +1,37 @@
+# Anthropic — Messages API (direct)
+# Copy to anthropic.toml and list "anthropic" in lucyd.toml [providers] load.
+# Model IDs and prices are illustrative. Key semantics: docs/configuration.md#providers-and-models
+
+# ── Provider level ──────────────────────────────────────────────
+# Every non-table top-level key is inherited by each [models.*] section below that does not set it — docs/configuration.md#provider-file-format
+type = "anthropic"                    # becomes each model's `provider`
+api_key_env = "LUCYD_ANTHROPIC_KEY"   # env var NAME; if that var is empty, the model's provider is not created (primary: startup fails)
+# pool_key_envs = []                   # env var NAMES of further keys, in order: the next takes the call when a key is out of credit (docs/configuration.md "pool_key_envs")
+# base_url = ""                       # "" = the SDK's default endpoint
+currency = "USD"                      # currency of cost_per_mtok (default "EUR"); non-EUR is converted by lucyd.toml [conversion] — docs/configuration.md#conversion
+
+# ── Models ──────────────────────────────────────────────────────
+# The section name is the role: primary (required) serves every chat call; any other name serves only what lucyd.toml [models.routing] sends it — docs/configuration.md#models
+
+[models.primary]
+model = "claude-sonnet-5"             # required; sent as-is to the API
+max_tokens = 65536                    # output cap per call (default 4096)
+max_context_tokens = 200000           # window the framework budgets against: emergency compaction, persona warning, a quarter of it caps one tool result where below [tools] max_result_tokens (default 0 = those checks off; must be > 0 if set)
+cost_per_mtok = [2.0, 10.0, 0.2, 2.5, 4.0]  # per MTok in `currency`: [input, output, cache_read, cache_write_5m, cache_write_1h]; [] (default) = not metered; missing slots: docs/configuration.md#providers-and-models
+cache_control = true                  # prompt-cache breakpoints on the stable/semi-stable system blocks and the last message (default false)
+cache_ttl = "1h"                      # TTL on live user/operator turns: "5m" | "1h"; "" (default) = the API's 5m, anything else fails provider creation; other turns: docs/architecture.md#context-building
+thinking_mode = "adaptive"            # "adaptive" | "disabled"; "" (default) = decided by thinking_enabled, anything else fails provider creation
+thinking_display = "summarized"       # adaptive only: "summarized" (default, readable) | "omitted" (empty thinking text); "" = not sent, anything else fails provider creation
+supports_vision = true                # image input (default false = images reach the model as a text label)
+# thinking_effort = ""                # adaptive only: "low" | "medium" | "high" | "xhigh" | "max", sent as the request's output_config.effort (a section on [models.primary]'s model sends primary's there and this as a per-message effort); "" (default) = not sent, anything else fails provider creation
+# thinking_enabled = false            # read only when thinking_mode is "": true = adaptive thinking (default false)
+# supports_tools = true               # false = single-shot dispatch, no tools (default true)
+
+# A routed model (lucyd.toml [models.routing] subagent = "opus"): its own cost_per_mtok bills the calls it runs, so the section below, which sets none, is not metered; of its capability keys only supports_tools and max_context_tokens are read, for sub-agents — docs/configuration.md#modelsrouting
+# Every [models.*] section is validated, not just primary: `provider` and `model` are required and max_context_tokens must be > 0 when set
+# [models.opus]
+# model = "claude-opus-5"
+# max_tokens = 65536
+# cache_control = true
+# thinking_mode = "adaptive"
+# thinking_display = "summarized"

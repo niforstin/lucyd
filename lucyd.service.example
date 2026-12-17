@@ -1,0 +1,50 @@
+# Lucyd systemd unit template: the daemon on a host without Docker.
+# Copy to /etc/systemd/system/lucyd.service and adjust User and paths.
+#
+# Install:
+#   sudo cp lucyd.service.example /etc/systemd/system/lucyd.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now lucyd
+#
+# This unit starts lucyd.py only. What a container's entrypoint adds is yours
+# to provide: the periodic cron calls (POST /api/v1/index, /compact,
+# /maintain, /sessions/auto-reset; see api.py), a running atd for the
+# at-based scheduling tools, and one process per channel bridge.
+
+[Unit]
+Description=Lucyd AI Agent Daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Prefer a dedicated account to your own: exec/run_script children run at
+# this uid, and outside a container nothing else confines them.
+User=your-username
+# %h resolves to root's home for system services, so use absolute paths here.
+# A ~ inside lucyd.toml still means User='s home (systemd sets HOME for User=).
+WorkingDirectory=/home/your-username/lucyd
+ExecStart=/home/your-username/lucyd/.venv/bin/python3 /home/your-username/lucyd/lucyd.py -c /home/your-username/lucyd/lucyd.toml
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+# SIGTERM = graceful shutdown (lucyd.py's signal handling): the
+# daemon finishes the turn in flight and what is queued; still running after
+# TimeoutStopSec, it is SIGKILLed and that turn is cut. Keep it at
+# [behavior] agent_timeout_seconds + 60 (the default 600 gives 660).
+KillSignal=SIGTERM
+TimeoutStopSec=660
+
+# Resource limits (exec/run_script children count against them too)
+MemoryMax=1G
+MemoryHigh=768M
+TasksMax=64
+
+# Secrets. systemd reads this file as root, so it can be root:root 0600: an exec
+# child at User='s uid cannot read it, and the daemon's own read of it logs
+# ".env not readable" and uses these exported vars (docs/configuration.md#environment-variables).
+EnvironmentFile=-/home/your-username/lucyd/.env
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,56 @@
+# Whisper speech-to-text plugin config (read by plugins.d/whisper.py): preprocessor `stt`, critical.
+# Copy to whisper.toml beside whisper.py; the plugin reads only that path (where plugins live: docs/plugins.md#tool-plugins).
+# A TOML syntax error makes the loader skip the plugin (logged). Active, its `stt` preprocessor registers regardless of
+# [tools] enabled; it shares that name with mistral_stt.py (the first active file wins): deploy only one.
+# Failures are retried by run_plugin_op (docs/plugins.md#plugin-errors-retries-and-health). When one attachment fails to
+# transcribe, only that attachment reads as unavailable and the rest of the message — its other transcripts, its photos —
+# survives; when the plugin cannot transcribe at all, "[voice message received — transcription unavailable]" is appended to
+# the message's text. Either way the attachments themselves are left alone. The plugin is unconfigured with no file, no
+# `backend`, or a `backend` it cannot use (openai: the key's env var is empty; local: no ffmpeg, or an `endpoint` that is
+# not an http(s) URL with a host; an unknown backend value): `configured: false` on GET /api/v1/plugins, and unless a
+# configured plugin serves `stt`, its `stt` registers only to append that same fallback text for every audio attachment,
+# with one startup warning saying so (docs/plugins.md#preprocessor-plugins). A message without audio is untouched.
+
+backend = "openai"          # "openai" (OpenAI or an OpenAI-compatible API) | "local" (whisper.cpp server); default "" = inactive
+
+[openai]
+# Uses the openai SDK (requirements.txt).
+api_key_env = "LUCYD_OPENAI_KEY"    # NAME of the env var holding the API key; default "" = no key
+api_url = "https://api.openai.com/v1/audio/transcriptions"   # default; a trailing /audio/transcriptions is stripped to form the SDK base URL
+# api_url must be an http(s) URL with a host (any other value leaves the openai backend unconfigured, with a warning); an
+# http:// one whose host is neither `localhost` nor a loopback IP logs one cleartext warning at startup (the API key and the
+# audio cross the network unencrypted).
+model = "gpt-transcribe"    # default "gpt-transcribe"; "whisper-1" is the only model asked for verbose_json, whose segments let the plugin drop likely-hallucinated phrases
+timeout = 60                # seconds per API request (default 60)
+retries = 2                 # the SDK's own max_retries (default 2), on top of the run_plugin_op retries above
+
+[local]
+# Needs ffmpeg on PATH in the container: without it the plugin declares itself unconfigured at startup (warning, and
+# `configured: false` on GET /api/v1/plugins) and no audio is transcribed — each voice note gets the fallback text above.
+# The image carries none: build it with ffmpeg added to the EXTRA_APT_PACKAGES build argument. Also needs a whisper.cpp server
+# reachable from the container; the plugin converts the audio to 16 kHz mono WAV and POSTs it to `endpoint`, which must
+# be an http(s) URL with a host — any other value leaves the plugin unconfigured the same way. A file ffmpeg cannot
+# decode is invalid input, answered after one conversion; only a conversion that outruns ffmpeg_timeout (the child is
+# killed) and the HTTP call to `endpoint` are retried. An http:// endpoint whose host is neither `localhost` nor a
+# loopback IP (127.0.0.0/8, ::1) logs one cleartext warning at startup: acceptable when that host is reachable only on a
+# private network, such as a Docker network shared with the server; an https:// endpoint avoids it.
+endpoint = "http://whisper-server:8082/inference"   # default
+language = "auto"           # language hint sent to whisper.cpp (default "auto"); the openai backend sends none
+ffmpeg_timeout = 30         # seconds for the ffmpeg conversion (default 30)
+request_timeout = 60        # seconds for the HTTP request (default 60)
+
+# Cost metering — openai backend only (the local backend records no cost). Rows
+# land in metering.costs as call_type "transcription", converted to EUR when
+# [conversion] is configured. The plugin bills in the unit the API reports back:
+#   token usage     (gpt-4o-transcribe)          → input_per_mtok / output_per_mtok
+#   audio duration  (whisper-1, gpt-transcribe)  → per_minute
+# Provider list prices (not read by code — check them):
+#   gpt-transcribe     $0.0045 / audio minute
+#   whisper-1          $0.006 / audio minute
+#   gpt-4o-transcribe  $2.50 / 1M input (audio) tokens, $10.00 / 1M output tokens
+# whisper-1 and the gpt-4o transcribe models shut down 2027-02-26.
+[cost]
+per_minute = 0.0045         # per audio minute (default 0.0 = duration-billed calls record no cost)
+# input_per_mtok = 0.0      # per 1M input (audio) tokens (default 0.0)
+# output_per_mtok = 0.0     # per 1M output (text) tokens (default 0.0)
+currency = "USD"            # currency of the rates above (default "USD")

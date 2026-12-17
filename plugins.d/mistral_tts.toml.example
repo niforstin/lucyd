@@ -1,0 +1,28 @@
+# Mistral Voxtral text-to-speech plugin config (read by plugins.d/mistral_tts.py): tool `tts`.
+# Copy to mistral_tts.toml beside mistral_tts.py; the plugin reads only that path (where plugins live: docs/plugins.md#tool-plugins).
+# No file, or an empty or unset API key, leaves the plugin inactive; a TOML syntax error makes the loader skip the plugin.
+# An inactive plugin registers nothing; active, its `tts` tool registers only when "tts" is in lucyd.toml [tools] enabled.
+# Shares the tool name `tts` with elevenlabs.py; a name registers once (the first active file wins, with a warning): deploy only one — docs/plugins.md#shipped-plugins
+# Every key is optional; the code default is noted beside each. The plugin checks the type of every value it reads:
+# a string where a number belongs (timeout = "60") leaves the plugin inactive, with a warning naming the key,
+# this file and the type expected — it registers no tts tool rather than failing mid-call.
+
+api_key_env = "LUCYD_MISTRAL_KEY"       # name of the env var holding the API key (default "LUCYD_MISTRAL_KEY")
+default_voice = "gb_jane_sarcasm"       # voice slug when a tts call names none (default ""; with neither, the call is rejected)
+default_model = "voxtral-mini-tts-2603" # model when a tts call names none (default "voxtral-mini-tts-2603")
+timeout = 60                            # httpx request timeout, seconds (default 60); a timed-out request is retried twice
+
+# Speech endpoint. The plugin POSTs JSON {"model", "input", "voice"} with the key
+# as a bearer token and expects a JSON answer carrying base64 "audio_data".
+# Change it only for a proxy that speaks the same shape.
+# api_url = "https://api.mistral.ai/v1/audio/speech"   # default; an http:// URL whose host is neither `localhost` nor a
+#   loopback IP (127.0.0.0/8, ::1) logs one cleartext warning at startup (the API key rides every request)
+
+# Voice slugs for default_voice: GET https://api.mistral.ai/v1/audio/voices
+# with Authorization: Bearer <key> (the plugin never calls it).
+
+# Cost metering: characters of the script sent to the voice / 1000 * per_1k_chars,
+# recorded with call_type "tts", billed to the session that called tts.
+[cost]
+per_1k_chars = 0.0      # default 0.0 = no cost is recorded
+currency = "USD"        # currency of per_1k_chars (default "USD"); converted to EUR per lucyd.toml [conversion]

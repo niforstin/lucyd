@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: lucyd_test
+          POSTGRES_USER: lucyd
+          POSTGRES_PASSWORD: lucyd
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgres://lucyd:lucyd@localhost:5432/lucyd_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -r requirements.txt mypy==2.3.0 pytest==9.1.1 pytest-asyncio==1.4.0 pytest-cov==7.1.0 ruff==0.15.14
+      - name: ruff
+        run: ruff check . && ruff format --check .
+      - name: mypy --strict
+        run: mypy --strict *.py tools/*.py providers/*.py channels/*.py plugins.d/*.py
+      - name: pytest
+        run: pytest --tb=short -q

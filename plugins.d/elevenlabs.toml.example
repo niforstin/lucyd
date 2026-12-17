@@ -1,0 +1,56 @@
+# ElevenLabs text-to-speech plugin config (read by plugins.d/elevenlabs.py): tool `tts`.
+# Copy to elevenlabs.toml beside elevenlabs.py; the plugin reads only that path (where plugins live: docs/plugins.md#tool-plugins).
+# No file, an empty or unset API key, or no `elevenlabs` package leaves the plugin inactive, and an inactive plugin
+# registers nothing. Active, its `tts` tool registers only when "tts" is in lucyd.toml [tools] enabled.
+# Shares the tool name `tts` with mistral_tts.py; a name registers once (the first active file wins, with a warning): deploy only one — docs/plugins.md#shipped-plugins
+# Every key is optional; the code default is noted beside each. The plugin checks the type of every value it reads:
+# a string where a number belongs (per_1k_credits = "0.2") leaves the plugin inactive, with a warning naming the key,
+# this file and the type expected — it registers no tts tool rather than failing after the audio is generated.
+
+api_key_env = "LUCYD_ELEVENLABS_KEY"   # name of the env var holding the API key (default "")
+default_voice_id = "your-voice-id"     # voice when a tts call names none (default ""; with neither, the call is rejected)
+default_model_id = "eleven_v3"         # model when a tts call names none (default "eleven_v3"); only eleven_v3* models perform audio tags — docs/plugins.md#audio-tags--voice-only
+timeout = 60                           # SDK request timeout, seconds (default 60)
+max_words = 180                        # longest script rendered on the model's first try, in spoken words (audio tags
+                                       # not counted); a longer one goes back once to be said shorter, the next renders
+                                       # as-is. The voice backstop is never sent back, nor a reading (default 0 = no check)
+max_request_chars = 5000               # a reading (a tts call with reading = true: a text read out in full on request) is cut
+                                       # at sentence ends into requests of at most this many characters: the model's limit
+                                       # per request (eleven_v3 5,000, eleven_multilingual_v2 10,000, eleven_flash_v2_5 40,000).
+                                       # A whole number of 1 or more (default 5000)
+max_reading_chars = 15000              # the longest reading rendered, in characters; a longer one is refused with its count,
+                                       # the plan being a monthly character budget. A whole number of 0 or more (default 0 =
+                                       # no ceiling)
+max_concurrent = 3                     # requests sent to ElevenLabs at once, from every turn of the agent; a call past it
+                                       # waits for a slot. Set your plan's concurrency limit (Free 2, Starter 3, Creator 5,
+                                       # Pro 10, Scale and Business 15): ElevenLabs refuses each request past it. A whole
+                                       # number of 1 or more; anything else leaves the plugin inactive (default 2)
+
+# Only for a host other than api.elevenlabs.io (e.g. a proxy): scheme, host and the path up to its first /v1 segment become the
+# SDK base URL, and the SDK appends /v1/text-to-speech/<voice_id> itself — so ".../v1" and ".../v1/text-to-speech/{voice_id}" name
+# the same base. Default "" (or any URL whose host is exactly api.elevenlabs.io) = the SDK's production endpoint. A value that is
+# not an http(s) URL with a host leaves the plugin inactive, with a warning naming it — it never falls back to production.
+# An http:// URL whose host is neither `localhost` nor a loopback IP (127.0.0.0/8, ::1) logs one cleartext warning at
+# startup (the API key rides every request): acceptable only on a private network; an https:// URL avoids it.
+# api_url = "https://elevenlabs-proxy.example.internal"
+
+# Voice settings sent with every render.
+[voice]
+speed = 1.0              # default 1.0; a tts call's own speed > 0 overrides it for that render
+stability = 0.5          # default 0.5
+similarity_boost = 0.75  # default 0.75
+
+# Cost metering, billed to the session that called tts: ElevenLabs bills credits, and each render is metered in
+# the credits its response names (the character-cost header); one without it is estimated from the script's
+# characters at credits_per_char below and marked as an estimate (metering.costs: the credits in input_tokens,
+# error_type "credits_estimated" on an estimate — docs/plugins.md#shipped-plugins).
+# Price a credit from your plan, e.g. $22/month for 131,000 credits -> 22 / 131 = 0.16794 per 1k credits.
+[cost]
+per_1k_credits = 0.16794 # price of 1,000 credits (default 0.0 = no cost is recorded)
+currency = "USD"         # currency of per_1k_credits (default "USD"); converted to EUR via lucyd.toml [conversion]
+
+# Credits a character of each model, for a render whose response names no cost; a model not listed is estimated
+# at 1.0, ElevenLabs's list rate for its v3 and multilingual models. Measure your own from your plan's used credits
+# against the characters you sent (default: none listed).
+[cost.credits_per_char]
+eleven_v3 = 1.0

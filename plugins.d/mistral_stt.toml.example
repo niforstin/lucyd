@@ -1,0 +1,21 @@
+# Mistral Voxtral speech-to-text plugin config (read by plugins.d/mistral_stt.py): preprocessor `stt`, critical (a failed transcription adds `[voice message received — transcription unavailable]`).
+# Copy to mistral_stt.toml beside mistral_stt.py; the plugin reads only that path (where plugins live: docs/plugins.md#tool-plugins).
+# No file, no API key or no mistralai package leaves the plugin inactive (`configured: false` on GET /api/v1/plugins): unless a
+# configured plugin serves `stt`, its `stt` then registers only to append that fallback text for every audio attachment, with
+# one startup warning saying so (docs/plugins.md#preprocessor-plugins). A message without audio is untouched.
+# A TOML syntax error makes the loader skip the plugin. Active, its `stt` preprocessor registers regardless of [tools] enabled; it shares that name with whisper.py (the first active file wins): deploy only one.
+# Every key is optional; the code default is noted beside each.
+
+api_key_env = "LUCYD_MISTRAL_KEY"   # name of the env var holding the key (default "LUCYD_MISTRAL_KEY")
+model = "voxtral-mini-latest"       # Mistral transcription model (default "voxtral-mini-latest")
+timeout = 60                        # seconds (default 60); passed to the SDK as milliseconds, bounds every phase of each transcription request
+
+[cost]
+# Cost per file = (audio seconds / 60) * per_minute, where the seconds are the
+# `prompt_audio_seconds` the transcription response reports. A response that
+# reports none falls back to (file bytes / 2000), an unmeasured estimate from
+# the Opus voice bitrate (see _OGG_VOICE_BYTES_PER_SECOND in the plugin).
+# per_minute = 0 writes no cost row; otherwise the row has call_type
+# "transcription" and bills to the session of the turn the audio arrived in.
+per_minute = 0.0                    # default 0.0
+currency = "USD"                    # currency of per_minute (default "USD"); converted to EUR by [conversion] in lucyd.toml (unconverted if that section is unset)

@@ -1,0 +1,33 @@
+# Mistral — chat completions API via the mistralai SDK
+# Copy to mistral.toml and list "mistral" in lucyd.toml [providers] load.
+# Model IDs and prices are illustrative. Key semantics: docs/configuration.md#providers-and-models
+
+# ── Provider level ──────────────────────────────────────────────
+# Every non-table top-level key is inherited by each [models.*] section below that does not set it — docs/configuration.md#provider-file-format
+type = "mistral"                      # becomes each model's `provider`
+api_key_env = "LUCYD_MISTRAL_KEY"     # env var NAME; if that var is empty, the model's provider is not created (primary: startup fails)
+# base_url = ""                       # SDK server root without /v1 (the SDK appends /v1/chat/completions); "" = the SDK's default, https://api.mistral.ai
+currency = "EUR"                      # currency of cost_per_mtok (default "EUR"); non-EUR is converted by lucyd.toml [conversion] — docs/configuration.md#conversion
+
+# ── Models ──────────────────────────────────────────────────────
+# The section name is the role: primary (required) serves every chat call, embeddings (optional) memory search and indexing,
+# any other name only what lucyd.toml [models.routing] sends it — docs/configuration.md#models
+
+[models.primary]
+model = "mistral-large-latest"        # required; sent as-is to the API
+max_tokens = 8192                     # output cap per call (default 4096)
+max_context_tokens = 128000           # window the framework budgets against: emergency compaction, persona warning, a quarter of it caps one tool result where below [tools] max_result_tokens (default 0 = those checks off; must be > 0 if set)
+cost_per_mtok = [2.0, 6.0]            # per MTok in `currency`: [input, output]; the cache-rate slots that follow never bill here (the Mistral provider reports no cache tokens); [] (default) = calls not metered
+# supports_vision = false             # image input, sent as data-URI image_url parts; set true only for a model that accepts images (default false = images reach the model as a text label)
+# supports_tools = true               # false = single-shot dispatch, no tools (default true)
+# No thinking_* keys: the Mistral provider reads none of them, no reasoning parameter is sent to Mistral (which provider reads which key: docs/configuration.md#models)
+
+# A routed model (lucyd.toml [models.routing] compaction = "small"; its output cap is its own max_tokens; [behavior.compaction] max_tokens is only the length the prompt names): its own cost_per_mtok bills the calls it runs, so the section below, which sets none, is not metered — docs/configuration.md#modelsrouting
+# [models.small]
+# model = "mistral-small-latest"
+
+# Embeddings: memory search and indexing POST {"model", "input"} to <base_url>/embeddings, a shape Mistral's endpoint accepts. Keys that apply: docs/configuration.md#models
+# [models.embeddings]
+# model = "mistral-embed"             # required. Switching embedding models re-embeds every indexed file on the next POST /api/v1/index (a paid run); until it has run, vector search reaches only what the new model already covers
+# base_url = "https://api.mistral.ai/v1"  # required here, with /v1 (the provider-level base_url, if set, would be inherited without it)
+# cost_per_mtok = [0.1]               # input rate only; [] (default) = not metered

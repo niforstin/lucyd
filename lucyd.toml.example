@@ -1,0 +1,299 @@
+# lucyd.toml.example — every lucyd.toml key the code reads, with its code default and a one-line meaning.
+# Copy to lucyd.toml and customize. Secrets stay in .env: a key ending in _env names the variable (.env.example).
+# Commented-out keys show the code default; an active value that differs from it states the default in its comment.
+# Required: [agent] name + workspace, [user] name, [models.primary] (usually from a [providers] file); the rest is optional.
+# Paths: ~ is expanded, and a relative path resolves against this file's directory — except the workspace paths, whose comments say so.
+# How configuration loads and what each section means: docs/configuration.md.
+# Plugins read their own plugins.d/<name>.toml; each ships an example beside it — see docs/plugins.md#shipped-plugins
+
+# ─── Agent Identity (REQUIRED) ───────────────────────────────────
+
+[agent]
+name = "YourAgent"                                             # REQUIRED — agent display name
+workspace = "~/.lucyd/workspace"                               # REQUIRED — workspace root for context files
+# id = ""                                                      # Agent ID on structured JSON log lines ("" = use agent name)
+# strategy = "tool_use"                                        # "tool_use" = agentic loop; "single_shot" = one call, no tools (also forced when the primary model has supports_tools = false)
+
+# ─── User Identity (REQUIRED) ────────────────────────────────────
+# The single user this agent serves: every whitelisted channel maps to the session user:<name> — see docs/configuration.md#user
+
+[user]
+name = "yourname"                                              # REQUIRED — user identity key (lowercase recommended)
+timezone = "Europe/Vienna"                                     # IANA zone for user-facing times (scheduling tools, the [timestamp] stamp on inbound messages) and the user's day (the diary's {date}, the weekly reset's week); default: UTC
+# sleep_window = "22:00-08:00"                                 # "HH:MM-HH:MM" in timezone, may wrap midnight: a fired reminder/scheduled task inside it is steered not to message the user ("" = no window)
+# display_name = "YourName"                                    # How the framework's own text (cues, briefs, tool descriptions) names the user (default: name)
+# pronouns = "they/them/their"                                 # "subject/object/possessive" the framework's own text uses for the user, e.g. "he/him/his"
+# organization = "YourCompany"                                 # The user's company: the harvest brief names it as an entity apart from the agent (default: unset)
+
+# System-prompt files by cache tier; keep stable small on 4k-8k-context models, and leave out the generated TOOLS.md — see docs/architecture.md#context-building
+[agent.context]
+stable = ["SOUL.md", "AGENTS.md", "USER.md", "IDENTITY.md"]   # Workspace-relative files, cached tier (default: [])
+semi_stable = ["MEMORY.md"]                                    # Workspace-relative files that change occasionally (default: [])
+# max_system_tokens = 0                                       # Cap system prompt size in cl100k tokens (OpenAI's tokenizer; Anthropic counts up to 1.35x more; 0 = unlimited); drop order: docs/architecture.md#context-building
+# diary_index_load_days = 0                                   # Prompt copy of MEMORY.md: only the "## Rolling Diary Index" entries within this many days of its newest entry; the rest stay in the file, the marker says so, write may not drop them. 0 (default) = the file whole
+# watched_paths = []                                          # Workspace files, and directories ending in "/", another process rebuilds (e.g. a notes keeper's builds); one the agent saw this session that changed since is named in the turn trailer
+
+[agent.skills]
+dir = "skills"                                                 # Skills directory, relative to workspace
+always_on = []                                                 # Skill names whose bodies are injected into every system prompt
+
+# [agent.skills.talkers]                                       # An always_on skill listed here rides only these talkers' turns; on the others it sits in the skills index. Talkers: user, operator, system, agent. Default: no entry, every turn
+# voice-skill = ["user"]
+
+# ─── Providers ───────────────────────────────────────────────────
+# Models come from providers.d/<name>.toml (type, api_key_env, base_url, [models.*]) — see docs/configuration.md#providers-and-models
+
+[providers]
+load = ["anthropic", "openai"]                                 # providers.d/<name>.toml, loaded in order; a missing file is logged and skipped (default: [])
+# dir = "providers.d"  # default: providers.d/ relative to this file
+
+# ─── HTTP API (always on — the single operator interface) ───────
+# port and token_env are read by the bridges and, in a container, by your entrypoint's cron jobs,
+# readiness poll and health check — see docs/configuration.md#http
+
+[http]
+host = "127.0.0.1"                                         # Listen address (default: "0.0.0.0")
+port = 8100
+token_env = "LUCYD_HTTP_TOKEN"                             # Env var containing the bearer token (default: "" = no token, protected endpoints answer 503)
+# trust_localhost = false                                    # Skip auth for 127.0.0.1/::1 — keep false: no shipped caller needs it, and it would let an exec/run_script child reach the API without the token
+download_dir = "/tmp/lucyd-http"                           # Where decoded HTTP attachments are written (default: <data_dir>/downloads)
+max_body_bytes = 75497472                                  # Max request body size (72 MiB); must exceed one max_attachment_bytes after base64 inflation (×4/3)
+rate_limit = 30                                            # Max requests per rate_window per client IP
+rate_window = 60                                           # Rate limit window (seconds)
+status_rate_limit = 60                                     # Same, for the read-only endpoints
+# max_attachment_bytes = 52428800                              # Max size of one decoded attachment; larger ones are dropped (50 MiB)
+
+# ─── Channel bridges (OPTIONAL) ──────────────────────────────────
+# [telegram] / [email] are read by the standalone bridge processes, not the daemon; each bridge exits if its section is missing or accepts no sender (allowed_senders, allow_all) — see docs/configuration.md#channels
+
+# [bridges]
+# primary = ""                                                 # "telegram" or "email": target of send_message and POST /api/v1/outbound/send ("" = proactive outbound fails)
+# exit_socket = ""                                             # Unix socket of a host-side exit filter every text, caption and file name the Telegram bridge sends passes, and every voice script before it is rendered ("" = none: texts go out as written) — docs/configuration.md#bridges
+
+# [telegram]
+# token_env = "LUCYD_TELEGRAM_TOKEN"                           # Env var holding the bot token (the bridge exits if it is empty)
+# allowed_senders = []                                         # Telegram user ids accepted; with [] the bridge exits unless allow_all = true
+# allow_all = false                                            # true = accept every Telegram user into the owner's session (ignored when allowed_senders is set)
+# error_chat_id = 0                                            # Chat for bridge-side error notices (0 = the originating chat)
+# text_chunk_limit = 4000                                      # Max characters per outgoing message; longer replies are split
+# poll_timeout = 30                                            # getUpdates long-poll (seconds)
+# http_timeout = 45.0                                          # Bridge HTTP client timeout (seconds)
+# http_connect_timeout = 10.0                                  # Bridge HTTP client connect timeout (seconds)
+# inbound_timeout = 960.0                                      # Wait for the daemon's reply (seconds); keep > [behavior] agent_timeout_seconds
+# reconnect_initial = 1.0                                      # Reconnect backoff: first delay (seconds)
+# reconnect_max = 10.0                                         # Reconnect backoff: ceiling (seconds)
+# reconnect_factor = 2.0                                       # Reconnect backoff: multiplier per failure
+# reconnect_jitter = 0.2                                       # Reconnect backoff: ± jitter fraction
+# media_group_delay = 0.5                                      # Seconds to collect an album before forwarding it as one message
+# max_attachment_bytes = 0                                     # Inbound download cap (0 = no limit)
+# [telegram.contacts]                                          # see docs/configuration.md#telegramcontacts-format
+# YourName = 123456789                                         # name = Telegram user id (int value, not the reverse); the first entry is the outbound chat, and at least one is required
+
+# [email]
+# imap_host = ""                                               # Required by the bridge, as are smtp_host and the login
+# smtp_host = ""
+# imap_port = 0                                                # 0 = imaplib default port
+# smtp_port = 0                                                # 0 = smtplib default port
+# security = "ssl"                                             # "ssl" or "starttls" (any other value = ssl)
+# user_env = "LUCYD_EMAIL_USER"                                # Env var holding the mailbox login
+# password_env = "LUCYD_EMAIL_PASSWORD"                        # Env var holding the mailbox password
+# folder = "INBOX"                                             # IMAP folder polled for unread mail
+# poll_interval = 60                                           # Seconds between IMAP polls
+# from_address = ""                                            # From header ("" = the login user)
+# allowed_senders = []                                         # Accepted From: addresses (case-insensitive, not authenticated); with [] the bridge exits unless allow_all = true
+# allow_all = false                                            # true = accept every sender into the owner's session (ignored when allowed_senders is set)
+# user_address = ""                                            # Proactive-outbound recipient ("" = first allowed_senders entry; the bridge exits if neither is set)
+
+# ─── Database (required) ─────────────────────────────────────────
+# PostgreSQL with pgvector, required: sessions, memory and metering live there, so the daemon refuses to start without a DSN — see docs/configuration.md#database
+
+[database]
+url_env = "LUCYD_DATABASE_URL"                             # Env var containing postgres://user:pass@host:5432/lucyd (required; startup fails if unset, or if the variable it names is empty)
+pool_min = 2                                               # Minimum connections in pool
+pool_max = 10                                              # Maximum connections in pool
+
+# ─── Memory ──────────────────────────────────────────────────────
+
+[memory]
+embedding_timeout = 15                                     # Embedding API request timeout (seconds)
+# fts_min_results = 3                                        # Search runs full-text first and adds vector hits only when it finds fewer than this
+
+# Gates the pre-compaction / pre-close harvest and per-turn recall on user turns — see docs/configuration.md#memoryconsolidation
+[memory.consolidation]
+enabled = true                                             # default: false
+
+[maintain]
+# Self-maintenance pass fired by the /maintain cron; mechanical maintenance runs on every fire, also with enabled = false — see docs/configuration.md#maintain
+enabled = false                                            # Master switch for the LLM pass
+idle_minutes = 30                                          # LLM pass runs only after the user is idle this long
+quiet_hours = 24                                           # Fire with nothing new runs at most once per this many hours (0 = every fire)
+# derived_paths = []                                         # Workspace files, and directories ending in "/", that another process derives from what the agent already has (e.g. a notes keeper's output); a change there alone is not new material
+
+# Weekly fresh start: the Monday-morning cron's POST /api/v1/sessions/auto-reset closes the user session and opens the next on its last rows — see docs/configuration.md#sessionauto_reset
+# [session.auto_reset]
+# enabled = false                                            # Master switch
+# idle_minutes = 60                                          # Minutes since the last user message before resetting
+
+# Recall budgets; block priorities and the drop order under budget pressure are code constants — see docs/architecture.md#recall
+[memory.recall]
+max_facts_in_context = 20                                  # Maximum facts injected into context
+max_dynamic_tokens = 1500                                  # Token budget for per-turn recall, in cl100k tokens (0 = unlimited); a block over it is cut to the entries that fit. memory_search results have no budget
+max_episodes = 3                                           # Maximum episodes injected per recall
+snippet_chars = 800                                        # Chars per vector hit in memory_search tool results (per-turn recall stays at 200)
+
+[memory.indexer]
+include_patterns = ["memory/*.md", "MEMORY.md"]            # Workspace Path.glob patterns to index ([] = this built-in list)
+exclude_dirs = []                                          # Workspace path prefixes to skip ([] = built-in ["memory/cache"])
+chunk_size_chars = 1600                                    # Characters per text chunk
+chunk_overlap_chars = 320                                  # Overlap between chunks (for context continuity)
+embed_batch_limit = 100                                    # Max chunks per embedding API batch call
+
+# ─── Tools ───────────────────────────────────────────────────────
+
+[tools]
+# Tool names to register, built-in and plugin (default: [] = no tools).
+enabled = [
+    "read", "write", "edit", "exec",
+    "web_search", "web_fetch",
+    "memory_search", "memory_get",
+    "memory_write", "memory_forget", "record_episode",
+    "session_status", "report_issue",
+    "sessions_spawn", "load_skill",
+    "tts",
+    "pdf_read",
+]
+output_truncation = 30000                                  # Truncate tool output beyond this many characters
+max_result_tokens = 50000                                  # Token cap on one tool result in cl100k tokens, whatever the model's window; a quarter of a smaller [models.*] max_context_tokens wins (0 = no cap but that quarter)
+plugins_dir = "plugins.d"                                  # Directory for custom tool plugins
+exec_timeout = 120                                         # Default exec tool timeout (seconds)
+exec_max_timeout = 600                                     # Maximum allowed exec timeout (seconds)
+# Tools withheld from sub-agents. Absent = framework default (all of these except "tts"); a set list replaces it — see docs/configuration.md#tools
+subagent_deny = [
+    "sessions_spawn",                                        # no recursion
+    "send_message", "send_file", "tts",                      # one voice to the user (a sub-agent returns text only)
+    "remind_user", "schedule_self_task", "cancel_scheduled", # no scheduled side effects
+    "memory_write", "memory_forget", "record_episode",       # one author of durable memory
+    "report_issue",                                          # one reporter to the operator
+]
+subagent_max_turns = 0                                     # Max turns for sub-agents (0 = use max_turns_per_message)
+subagent_timeout = 0                                       # Per-API-call timeout for sub-agents in seconds (0 = use agent_timeout_seconds)
+
+[tools.filesystem]
+allowed_paths = ["~/.lucyd/workspace", "/tmp/"]            # Path prefixes the agent can read/write (default: [] = all file access denied)
+default_read_limit = 2000                                  # Lines a read call returns when it passes no limit
+
+# Used only by the web_search tool — see docs/configuration.md#toolsweb_search
+[tools.web_search]
+provider = "brave"                                         # Only "brave" has a built-in URL; any other provider needs api_url (default: "brave")
+api_key_env = "LUCYD_BRAVE_KEY"                            # Env var for web search API key (default: "" = no key, web_search errors)
+api_url = ""                                               # Override API endpoint ("" = provider default, e.g. https://api.search.brave.com/res/v1/web/search)
+timeout = 15                                               # Web search request timeout (seconds)
+
+# Cost metering: one row per search request the provider answers (call_type "web_search"), billed to the session that searched.
+# [tools.web_search.cost]
+# per_1k_requests = 0.0                                    # The price per 1,000 requests your plan bills (default 0.0 = no cost is recorded)
+# currency = "USD"                                         # Currency of per_1k_requests (default "USD"); converted to EUR via [conversion]
+
+[tools.web_fetch]
+timeout = 15                                               # Web fetch request timeout (seconds)
+
+# Used only by the ocr tool — see docs/configuration.md#toolsocr
+# [tools.ocr]
+# lang = "eng"                                             # Tesseract language code(s), "+"-joined, for a call that names none; each must be installed (tesseract-ocr-<code>)
+
+# ─── Programmatic tool calling (OPTIONAL — off by default) ──────
+# run_script works only when "run_script" is in [tools] enabled; scripts call read-only tools only — see docs/configuration.md#toolsscripting
+# [tools.scripting]
+# timeout = 120                                            # Per-script wall-clock timeout (seconds)
+# allowed_tools = []                                       # Narrows the read-only cap (read, web_search, web_fetch, memory_search, memory_get); [] = the full cap, other names are dropped
+
+# ─── Documents (OPTIONAL — defaults to disabled) ────────────────
+# Inline text of non-PDF attachments (extension in text_extensions, or a text/* type); PDFs are never extracted inline — see docs/configuration.md#documents
+
+[documents]
+enabled = true                                             # default: false
+max_chars = 30000                                          # Truncation limit
+max_file_bytes = 10485760                                  # 10 MB — skip huge files
+text_extensions = [                                        # default: []
+    ".txt", ".md", ".csv", ".json", ".xml", ".yaml", ".yml",
+    ".html", ".htm", ".py", ".js", ".ts", ".sh", ".toml",
+    ".ini", ".cfg", ".log", ".sql", ".css",
+]
+
+# ─── Vision (OPTIONAL — entire section can be omitted) ──────────
+# Used only when the primary model sets supports_vision; otherwise every image reaches the model as a text label — see docs/configuration.md#vision
+
+[vision]
+max_image_bytes = 5242880                                  # Max base64 size of an image sent to the model (5 MiB)
+max_dimension = 1568                                       # Max px on longest side (larger images are scaled down first)
+jpeg_quality_steps = [85, 60, 40]                          # JPEG quality reduction steps for fitting images (must be descending)
+
+# ─── Behavior ────────────────────────────────────────────────────
+
+[behavior]
+silent_tokens = ["NO_REPLY"]                               # Replies starting or ending with one of these are not delivered
+error_message = "LUCYD [Error] - something went wrong on my end — give me a sec."  # Last-resort notice when the agentic loop fails without a recognizable HTTP status (429/529/5xx/4xx get built-in notices)
+agent_timeout_seconds = 600                                # Timeout per API call in the agentic loop; also how long a synchronous HTTP request waits, and half the container cron jobs' --max-time
+max_turns_per_message = 50                                 # Max tool-use iterations per inbound message
+max_cost_per_message = 5.0                                 # EUR circuit breaker per message (default: 0.0 = disabled)
+cache_keep_warm_hours = 0.0                                # Hours after a live user turn its prompt cache is kept warm by refreshes (0 = off)
+api_retries = 2                                            # API-level retries for transient errors (429, 5xx, connection)
+api_retry_base_delay = 2.0                                 # Initial backoff delay for API retries (seconds)
+
+[behavior.loop_guard]
+repeat_limit = 3                                           # Identical (tool, args) calls before the model is nudged once to change approach (0 = off); advisory, never blocks
+
+# Compaction summarizes old messages once the context passes threshold_tokens — see docs/configuration.md#behaviorcompaction
+[behavior.compaction]
+threshold_tokens = 150000                                  # Trigger compaction when the provider's measured input_tokens exceed this
+# keep_recent_pct = 0.3                                      # Keep newest fraction of messages verbatim (default: 0.3; 0.5 when [models.primary] max_context_tokens <= 32768), clamped to the min/max below
+keep_recent_pct_min = 0.05                                 # Floor for keep_recent_pct
+keep_recent_pct_max = 0.9                                  # Ceiling for keep_recent_pct
+max_tokens = 2048                                          # The summary length {max_tokens} names in the prompt; the call itself runs at the compaction model's own max_tokens, which also holds its thinking
+# prompt = "Summarize this conversation for {agent_name}. Keep it under {max_tokens} tokens."  # Compaction prompt; {agent_name} and {max_tokens} substituted
+
+# Nightly diary turn sent by POST /api/v1/compact before the forced compaction, {date} substituted (default: "" = no diary turn; that call then only compacts) — see docs/architecture.md#nightly-diary-and-forced-compaction
+diary_prompt = """[AUTOMATED DAILY MAINTENANCE] Write a memory log for {date} to memory/{date}.md."""
+diary_dir = "memory"                                       # Workspace directory diary_prompt writes <date>.md into; the weekly reset waits for today's file there — keep the two in step
+# diary_index_days = 0                                      # Days an entry of MEMORY.md's "## Rolling Diary Index" stays; the nightly pass deletes older ones before the diary turn. 0 (default) = no pruning
+# diary_index_entry_chars = 0                               # Most characters a diary index entry line may hold when write, edit or an exec/run_script child adds or changes it; lines the file already holds stay. 0 (default) = no cap
+
+# ─── Logging ────────────────────────────────────────────────────
+
+[logging]
+suppress = ["httpx", "httpcore", "anthropic", "openai"]    # Third-party loggers suppressed to WARNING (default: [])
+# format = "text"                                            # "text" (default) or "json" (one JSON object per line, for Docker log drivers)
+# pii_safe = true                                            # true (default): message content never logged, only length markers (GDPR-safe). false: log truncated previews for debugging.
+
+# ─── Paths (all derive from data_dir; default /data) ────────────
+# Outside Docker point data_dir (or $LUCYD_DATA_DIR) at a writable path — see docs/configuration.md#paths
+
+[paths]
+# data_dir = "/data"                                            # Root of all persistent state; relative: to this file's directory. $LUCYD_DATA_DIR wins over this key (relative: to the working directory)
+state_dir = "~/.lucyd"                                          # Holds lucyd.pid (default: data_dir)
+log_file = "~/.lucyd/lucyd.log"                                 # Rotating log file (default: <data_dir>/logs/lucyd.log)
+
+# ─── Metering (OPTIONAL) ──────────────────────────────────────────
+# Costs are always stored in EUR.
+# [metering]
+# retention_months = 84                                        # Delete metering records older than this, on every POST /api/v1/maintain fire. Default 84 (7 years, a common statutory retention period for tax records).
+
+# ─── Currency conversion (OPTIONAL) ─────────────────────────────
+# Converts non-EUR provider costs (provider-file `currency`) to EUR — see docs/configuration.md#conversion
+# [conversion]
+# api_url = ""                                                 # FX endpoint template returning {"rate": float}, must contain {currency} ("" = static_rate only), e.g. https://api.frankfurter.dev/v2/rate/EUR/{currency}
+# static_rate = 1.0                                            # Fallback rate for EVERY currency, 1 EUR = X foreign (api_url "" and 1.0 = no conversion)
+# cache_ttl_seconds = 3600                                     # How long a fetched rate is reused, per currency (0 = fetch on every metered call)
+
+# There is no [media] section: downloaded media is swept at startup with a fixed 24-hour TTL — see docs/configuration.md#media-downloads
+
+# ─── Model Routing (OPTIONAL) ────────────────────────────────────
+# Each value names a [models.<name>] section; a role left out runs on its side: the persona side is [models.primary] (speaks to the user, writes in the agent's voice), the mind side is `mind` (thinks behind the agent, never speaks to the user; primary when left out). A route whose provider cannot be created falls back to primary — see docs/configuration.md#modelsrouting
+# [models.routing]
+# mind = "primary"                                             # The mind side: the default of maintain, subagent and subagent_deep
+# compaction = "primary"                                       # Persona side: compaction summaries in the agent's voice
+# diary = "primary"                                            # Persona side: the nightly diary turn
+# scheduled = "primary"                                        # Persona side: reminders and self-tasks the agent set (agent:self turns)
+# maintain = "primary"                                         # Mind side: the maintenance pass and the harvest before a compaction or session close
+# subagent = "primary"                                         # Mind side: sub-agents spawned via sessions_spawn
+# subagent_deep = "primary"                                    # Mind side: sub-agents spawned with deep = true
